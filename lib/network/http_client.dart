@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
@@ -10,186 +11,120 @@ class HttpClient {
 
   static final HttpClient _instance = HttpClient._privateConstructor();
 
-  factory HttpClient() {
-    return _instance;
-  }
+  factory HttpClient() => _instance;
 
-  Future<dynamic> getRequest({required String url, String? token}) async {
-    http.Response response;
+  static const _timeout = Duration(seconds: 30);
 
-    log(url);
+  // ── Public API ────────────────────────────────────────────────────────────
 
-    var headers = {
-      'Content-Type': 'application/json',
-    };
-
-    if (token != null) {
-      headers['Authorization'] = 'Token $token';
-    }
-
-    try {
-      response = await http.get(Uri.parse(url), headers: headers);
-      final statusCode = response.statusCode;
-      if (statusCode >= 200 && statusCode < 299) {
-        if (response.body.isEmpty) {
-          return '';
-        } else {
-          final str = const Utf8Decoder().convert(response.bodyBytes);
-          return jsonDecode(str);
-        }
-      } else if (statusCode >= 400 && statusCode < 500) {
-        final error = const Utf8Decoder().convert(response.bodyBytes);
-        log(error);
-        throw ClientErrorException();
-      } else if (statusCode >= 500 && statusCode < 600) {
-        final error = const Utf8Decoder().convert(response.bodyBytes);
-        log(error);
-        throw ServerErrorException();
-      } else {
-        throw UnknownException();
-      }
-    } on SocketException {
-      throw ConnectionException();
-    }
+  Future<dynamic> getRequest({required String url, String? token}) {
+    return _execute(url, () => http.get(Uri.parse(url), headers: _headers(token)));
   }
 
   Future<dynamic> postRequest(
     String url,
     Map<String, dynamic> body, {
     String? token,
-    bool? throwClientErrorText,
-    bool? throwServerErrorText,
-  }) async {
-    http.Response response;
-
-    log(url);
-
-    var headers = {'Content-Type': 'application/json'};
-
-    if (token != null) {
-      headers['Authorization'] = 'Token $token';
-    }
-
-    try {
-      response = await http.post(
-        Uri.parse(url),
-        body: jsonEncode(body),
-        headers: headers,
-      );
-      final statusCode = response.statusCode;
-      if (statusCode >= 200 && statusCode < 299) {
-        if (response.body.isEmpty) {
-          return '';
-        } else {
-          final str = const Utf8Decoder().convert(response.bodyBytes);
-          return jsonDecode(str);
-        }
-      } else if (statusCode >= 400 && statusCode < 500) {
-        final error = const Utf8Decoder().convert(response.bodyBytes);
-        final errorJson = jsonDecode(error);
-        log(error);
-        throw ClientErrorException(
-            error: throwClientErrorText ?? false ? errorJson : null);
-      } else if (statusCode >= 500 && statusCode < 600) {
-        final error = const Utf8Decoder().convert(response.bodyBytes);
-        final errorJson = jsonDecode(error);
-        throw ServerErrorException(
-            error: (throwServerErrorText ?? false) ? errorJson : null);
-      } else {
-        throw UnknownException();
-      }
-    } on SocketException {
-      throw ConnectionException();
-    }
+    bool throwClientErrorText = false,
+    bool throwServerErrorText = false,
+  }) {
+    return _execute(
+      url,
+      () => http.post(Uri.parse(url), headers: _headers(token), body: jsonEncode(body)),
+      throwClientErrorText: throwClientErrorText,
+      throwServerErrorText: throwServerErrorText,
+    );
   }
 
   Future<dynamic> patchRequest({
     required String url,
     String? token,
     Map<String, dynamic>? body,
-  }) async {
-    http.Response response;
-
-    log(url);
-
-    var headers = {
-      'Content-Type': 'application/json',
-    };
-
-    if (token != null) {
-      headers['Authorization'] = 'Token $token';
-    }
-
-    try {
-      response = await http.patch(
-        Uri.parse(url),
-        headers: headers,
-        body: jsonEncode(body),
-      );
-      final statusCode = response.statusCode;
-      if (statusCode >= 200 && statusCode < 299) {
-        if (response.body.isEmpty) {
-          return '';
-        } else {
-          final str = const Utf8Decoder().convert(response.bodyBytes);
-          return jsonDecode(str);
-        }
-      } else if (statusCode >= 400 && statusCode < 500) {
-        final error = const Utf8Decoder().convert(response.bodyBytes);
-        log(error);
-        throw ClientErrorException();
-      } else if (statusCode >= 500 && statusCode < 600) {
-        final error = const Utf8Decoder().convert(response.bodyBytes);
-        log(error);
-        throw ServerErrorException();
-      } else {
-        throw UnknownException();
-      }
-    } on SocketException {
-      throw ConnectionException();
-    }
+  }) {
+    return _execute(
+      url,
+      () => http.patch(Uri.parse(url), headers: _headers(token), body: jsonEncode(body)),
+    );
   }
 
   Future<dynamic> deleteRequest(
     String url,
     Map<String, dynamic> body, {
     String? token,
+  }) {
+    return _execute(
+      url,
+      () => http.delete(Uri.parse(url), headers: _headers(token), body: jsonEncode(body)),
+    );
+  }
+
+  // ── Internals ─────────────────────────────────────────────────────────────
+
+  Map<String, String> _headers([String? token]) => {
+        'Content-Type': 'application/json',
+        if (token != null && token.isNotEmpty) 'Authorization': 'Token $token',
+      };
+
+  Future<dynamic> _execute(
+    String url,
+    Future<http.Response> Function() request, {
+    bool throwClientErrorText = false,
+    bool throwServerErrorText = false,
   }) async {
-    http.Response response;
-
     log(url);
-
-    var headers = {'Content-Type': 'application/json'};
-
-    if (token != null) {
-      headers['Authorization'] = 'Token $token';
-    }
-
     try {
-      response = await http.delete(
-        Uri.parse(url),
-        body: jsonEncode(body),
-        headers: headers,
+      final response = await request().timeout(_timeout);
+      return _handleResponse(
+        response,
+        throwClientErrorText: throwClientErrorText,
+        throwServerErrorText: throwServerErrorText,
       );
-      final statusCode = response.statusCode;
-      if (statusCode >= 200 && statusCode < 299) {
-        if (response.body.isEmpty) {
-          return '';
-        } else {
-          final str = const Utf8Decoder().convert(response.bodyBytes);
-          return jsonDecode(str);
-        }
-      } else if (statusCode >= 400 && statusCode < 500) {
-        final error = const Utf8Decoder().convert(response.bodyBytes);
-        log(error);
-        throw ClientErrorException();
-      } else if (statusCode >= 500 && statusCode < 600) {
-        throw ServerErrorException();
-      } else {
-        throw UnknownException();
-      }
     } on SocketException {
       throw ConnectionException();
+    } on TimeoutException {
+      throw ConnectionException();
+    } on HandshakeException {
+      throw ConnectionException();
+    }
+  }
+
+  dynamic _handleResponse(
+    http.Response response, {
+    bool throwClientErrorText = false,
+    bool throwServerErrorText = false,
+  }) {
+    final statusCode = response.statusCode;
+    final bytes = response.bodyBytes;
+
+    if (statusCode >= 200 && statusCode < 300) {
+      if (bytes.isEmpty) return '';
+      return jsonDecode(utf8.decode(bytes));
+    }
+
+    final bodyStr = utf8.decode(bytes);
+    log('HTTP $statusCode: $bodyStr');
+
+    if (statusCode >= 400 && statusCode < 500) {
+      throw ClientErrorException(
+        error: throwClientErrorText ? _tryDecodeJson(bodyStr) : null,
+      );
+    }
+
+    if (statusCode >= 500 && statusCode < 600) {
+      throw ServerErrorException(
+        error: throwServerErrorText ? _tryDecodeJson(bodyStr) : null,
+      );
+    }
+
+    throw UnknownException();
+  }
+
+  // Returns null instead of throwing when the body is not valid JSON.
+  dynamic _tryDecodeJson(String body) {
+    try {
+      return jsonDecode(body);
+    } on FormatException {
+      return null;
     }
   }
 }
